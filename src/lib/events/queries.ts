@@ -108,7 +108,7 @@ export async function searchPublishedEvents(filters: ExploreFilters = {}): Promi
 
     if (ticketTypes && ticketTypes.length > 0) {
       // Garder seulement le premier ticket type par événement (le premier par position)
-      const firstTicketByEvent = new Map<string, typeof ticketTypes[0]>();
+      const firstTicketByEvent = new Map<string, (typeof ticketTypes)[0]>();
       for (const ticket of ticketTypes) {
         if (!firstTicketByEvent.has(ticket.event_id)) {
           firstTicketByEvent.set(ticket.event_id, ticket);
@@ -119,7 +119,16 @@ export async function searchPublishedEvents(filters: ExploreFilters = {}): Promi
       events = events.map((event) => ({
         ...event,
         firstTicketType: firstTicketByEvent.get(event.id) ?? null,
-      })) as (PublishedEventView & { firstTicketType: { id: string; name: string; price: number; quantity: number; sold_count: number; access_level: string } | null })[];
+      })) as (PublishedEventView & {
+        firstTicketType: {
+          id: string;
+          name: string;
+          price: number;
+          quantity: number;
+          sold_count: number;
+          access_level: string;
+        } | null;
+      })[];
     }
   }
 
@@ -197,6 +206,24 @@ export async function getPublishedEventBySlug(slug: string) {
 export async function getFeaturedEvents(limit = 6): Promise<PublishedEventView[]> {
   const { events } = await searchPublishedEvents({ sort: "date_asc", page: 1, pageSize: limit });
   return events;
+}
+
+/**
+ * Nombre d'événements à venir par catégorie.
+ * Une seule lecture de la vue publique : les compteurs restent exacts sans
+ * multiplier les requêtes (une par catégorie).
+ */
+export async function getCategoryCounts(): Promise<Record<string, number>> {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.from("published_events").select("category").limit(1000);
+
+  if (error) throw new Error(`Comptage des catégories impossible : ${error.message}`);
+
+  const counts: Record<string, number> = {};
+  for (const row of (data ?? []) as { category: string }[]) {
+    counts[row.category] = (counts[row.category] ?? 0) + 1;
+  }
+  return counts;
 }
 
 /** Villes proposant des événements (pour le filtre ville). */
@@ -442,7 +469,9 @@ export async function getOrganizerTicketTypes() {
 
     const { data: tickets, error } = await supabase
       .from("ticket_types")
-      .select("id, event_id, name, description, price, quantity, sold_count, access_level, is_active")
+      .select(
+        "id, event_id, name, description, price, quantity, sold_count, access_level, is_active",
+      )
       .in("event_id", eventIds)
       .order("position", { ascending: true });
 

@@ -1,5 +1,5 @@
 import { HomeGlass } from "@/components/home/home-glass";
-import { searchPublishedEvents } from "@/lib/events/queries";
+import { getCategoryCounts, searchPublishedEvents } from "@/lib/events/queries";
 import { EditorialShell } from "@/components/layout/editorial/editorial-shell";
 
 /** Une reprise pour absorber un incident réseau transitoire au premier rendu. */
@@ -15,10 +15,23 @@ async function loadWithRetry<T>(load: () => Promise<T>): Promise<T | null> {
   }
 }
 
+/* Date du jour en français, fuseau d'Abidjan : sert le surtitre du hero.
+   Calculée côté serveur pour que le rendu et l'hydratation affichent la même
+   valeur. */
+const TODAY = new Intl.DateTimeFormat("fr-FR", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  timeZone: "Africa/Abidjan",
+});
+
 export default async function HomePage() {
-  const upcoming = await loadWithRetry(() =>
-    searchPublishedEvents({ sort: "date_asc", pageSize: 48, includeFirstTicketType: true }),
-  );
+  const [upcoming, categoryCounts] = await Promise.all([
+    loadWithRetry(() =>
+      searchPublishedEvents({ sort: "date_asc", pageSize: 48, includeFirstTicketType: true }),
+    ),
+    loadWithRetry(() => getCategoryCounts()),
+  ]);
 
   /* Même règle de visibilité que l'ancienne page d'accueil : les sorties de
      Bassam ne sont pas mises en avant sur l'accueil. */
@@ -26,11 +39,14 @@ export default async function HomePage() {
     (event) => !event.city.toLocaleLowerCase("fr").includes("bassam"),
   );
 
-  const events = visibleEvents.slice(0, 8);
-
   return (
     <EditorialShell>
-      <HomeGlass events={events} total={upcoming?.total ?? 0} />
+      <HomeGlass
+        events={visibleEvents.slice(0, 12)}
+        total={upcoming?.total ?? 0}
+        categoryCounts={categoryCounts ?? {}}
+        todayLabel={TODAY.format(new Date())}
+      />
     </EditorialShell>
   );
 }
